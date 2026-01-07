@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tambola Elite - 3 House ₹300 Edition</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #FF3D00; --gold: #FFD700; --bg: #0b0b14; --card: #ffffff; }
+        body { font-family: 'Outfit', sans-serif; background: var(--bg); color: #fff; margin: 0; padding: 10px; display: flex; justify-content: center; }
+        .app { width: 100%; max-width: 480px; }
+        .glass-card { background: var(--card); border-radius: 24px; padding: 18px; color: #1a1a1a; margin-bottom: 15px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+        
+        /* Strict Grid Styling */
+        .grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 1px; background: #222; border: 2px solid #000; border-radius: 6px; overflow: hidden; }
+        .cell { background: #fff; height: 48px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; cursor: pointer; position: relative; }
+        .cell.marked::after { content: ''; position: absolute; width: 32px; height: 32px; border: 3px solid var(--primary); border-radius: 50%; background: rgba(255,61,0,0.15); animation: pop 0.2s ease; }
+        @keyframes pop { 0% { transform: scale(0.6); } 100% { transform: scale(1); } }
+        .cell.empty { background: #f0f0f5; }
+
+        /* UI Elements */
+        .btn { border: none; border-radius: 14px; padding: 16px; font-weight: 700; cursor: pointer; width: 100%; transition: 0.3s; text-transform: uppercase; margin-top: 10px; }
+        .btn-p { background: linear-gradient(45deg, var(--primary), #ff8e53); color: white; box-shadow: 0 5px 15px rgba(255,61,0,0.4); }
+        input { width: 100%; padding: 15px; border-radius: 12px; border: 2px solid #eee; margin-bottom: 10px; font-size: 16px; text-align: center; font-weight: bold; }
+        
+        .prize-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .fh-special { background: #fff9e6; border-left: 5px solid var(--gold); padding: 12px; border-radius: 8px; margin-top: 5px; }
+        
+        .big-call { font-size: 110px; font-weight: 900; color: var(--primary); text-align: center; line-height: 1; margin: 10px 0; }
+        .player-chip { background: #e3f2fd; color: #1976d2; padding: 4px 10px; border-radius: 20px; font-size: 11px; margin: 2px; display: inline-block; font-weight: 800; }
+        .hidden { display: none !important; }
+        .history { display: flex; justify-content: center; gap: 8px; margin-top: 5px; }
+        .small-ball { width: 35px; height: 35px; background: #eee; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #333; }
+        .small-ball.active { background: var(--primary); color: #fff; }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <div id="setup" class="glass-card" style="text-align: center;">
+        <h1 style="margin:0; font-weight: 900; color: var(--primary);">TAMBOLA PRO</h1>
+        <p style="color: #888; font-size: 12px; margin-bottom: 25px;">3 Houses • ₹300 Prize Pool</p>
+        <input type="text" id="username" placeholder="NAME">
+        <button class="btn btn-p" onclick="init(true)">CREATE ROOM</button>
+        <div style="margin: 15px; color: #ccc; font-weight: 800;">OR</div>
+        <input type="text" id="gameID" placeholder="ROOM CODE">
+        <button class="btn" style="background:#1a1a1a; color:white" onclick="init(false)">JOIN ROOM</button>
+    </div>
+
+    <div id="game-ui" class="hidden">
+        <div id="host-panel" class="glass-card hidden" style="text-align: center;">
+            <div id="p-list"></div>
+            <div class="big-call" id="currNum">--</div>
+            <button class="btn btn-p" onclick="draw()">CALL NEXT</button>
+            <button class="btn" style="background:#25D366; color:white; font-size:12px;" onclick="shareGame()">📤 INVITE ON WHATSAPP</button>
+        </div>
+
+        <div class="glass-card" style="padding:12px; text-align: center;">
+            <div id="history-bar" class="history">
+                <div class="small-ball">--</div><div class="small-ball">--</div><div class="small-ball">--</div><div class="small-ball">--</div><div class="small-ball">--</div>
+            </div>
+        </div>
+
+        <div class="glass-card">
+            <span style="font-size:10px; font-weight:900; color:#aaa;">DIVIDENDS (₹300)</span>
+            <div id="divDisp"></div>
+        </div>
+
+        <div class="glass-card" style="padding: 8px;">
+            <div style="display:flex; justify-content: space-between; font-size: 12px; font-weight: 900; margin-bottom: 8px;">
+                <span id="my-name">PLAYER</span><span style="color:var(--primary)">ELITE-TICKET</span>
+            </div>
+            <div class="grid" id="grid"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let peer, conn, isHost, myTicket = [], players = [];
+    let called = [], dividends = [
+        {name: "Early 5", amt: 20, winner: null},
+        {name: "Top Line", amt: 15, winner: null},
+        {name: "Middle Line", amt: 15, winner: null},
+        {name: "Bottom Line", amt: 15, winner: null},
+        {name: "Corners", amt: 15, winner: null},
+        {name: "Middle Number", amt: 10, winner: null},
+        {name: "Breakfast (Col 1-3)", amt: 20, winner: null},
+        {name: "Lunch (Col 4-6)", amt: 20, winner: null},
+        {name: "Dinner (Col 7-9)", amt: 20, winner: null},
+        {name: "Full House 1", amt: 70, winner: null, special: true},
+        {name: "Full House 2", amt: 50, winner: null, special: true},
+        {name: "Full House 3", amt: 30, winner: null, special: true}
+    ];
+
+    function init(hostMode) {
+        const name = document.getElementById('username').value;
+        if(!name) return alert("Enter Name!");
+        isHost = hostMode;
+        peer = new Peer();
+        peer.on('open', id => {
+            document.getElementById('setup').classList.add('hidden');
+            document.getElementById('game-ui').classList.remove('hidden');
+            document.getElementById('my-name').innerText = name.toUpperCase();
+            if(isHost) {
+                players.push(name);
+                document.getElementById('host-panel').classList.remove('hidden');
+                peer.on('connection', c => {
+                    c.on('data', d => {
+                        if(d.type === 'JOIN') { players.push(d.name); sync(); }
+                        handle(d, c);
+                    });
+                });
+                updateUI();
+            } else { 
+                conn = peer.connect(document.getElementById('gameID').value);
+                conn.on('open', () => conn.send({type: 'JOIN', name: name}));
+                conn.on('data', handle);
+            }
+            generateTicket();
+        });
+    }
+
+    function generateTicket() {
+        const grid = Array.from({length: 3}, () => Array(9).fill(0));
+        const pools = Array.from({length: 9}, (_, i) => {
+            let s = i === 0 ? 1 : i * 10, e = i === 8 ? 90 : i * 10 + 9;
+            return Array.from({length: e-s+1}, (_, j) => s+j).sort(() => Math.random() - 0.5);
+        });
+        for(let r=0; r<3; r++) {
+            let cols = [0,1,2,3,4,5,6,7,8].sort(() => Math.random() - 0.5).slice(0, 5);
+            cols.forEach(c => grid[r][c] = pools[c].pop());
+        }
+        for(let c=0; c<9; c++) {
+            let temp = []; for(let r=0; r<3; r++) if(grid[r][c]) temp.push(grid[r][c]);
+            temp.sort((a,b) => a-b); let idx = 0;
+            for(let r=0; r<3; r++) if(grid[r][c]) grid[r][c] = temp[idx++];
+        }
+        myTicket = grid;
+        const container = document.getElementById('grid');
+        container.innerHTML = '';
+        grid.flat().forEach(n => {
+            const el = document.createElement('div');
+            el.className = n ? 'cell' : 'cell empty';
+            el.innerText = n || '';
+            if(n) el.onclick = () => { if(called.includes(n)) el.classList.toggle('marked'); };
+            container.appendChild(el);
+        });
+    }
+
+    function verify(type) {
+        const marked = Array.from(document.querySelectorAll('.cell.marked')).map(el => parseInt(el.innerText));
+        const rowNums = myTicket.map(row => row.filter(n => n > 0));
+        switch(type) {
+            case "Early 5": return marked.length >= 5;
+            case "Top Line": return rowNums[0].every(n => marked.includes(n));
+            case "Middle Line": return rowNums[1].every(n => marked.includes(n));
+            case "Bottom Line": return rowNums[2].every(n => marked.includes(n));
+            case "Full House 1":
+            case "Full House 2":
+            case "Full House 3": return marked.length === 15;
+            case "Corners": 
+                let c = [rowNums[0][0], rowNums[0][rowNums[0].length-1], rowNums[2][0], rowNums[2][rowNums[2].length-1]];
+                return c.every(n => marked.includes(n));
+            case "Middle Number": return marked.includes(rowNums[1][2]);
+            case "Breakfast (Col 1-3)": return [0,1,2].every(col => myTicket.every(r => r[col] === 0 || marked.includes(r[col])));
+            case "Lunch (Col 4-6)": return [3,4,5].every(col => myTicket.every(r => r[col] === 0 || marked.includes(r[col])));
+            case "Dinner (Col 7-9)": return [6,7,8].every(col => myTicket.every(r => r[col] === 0 || marked.includes(r[col])));
+            default: return false;
+        }
+    }
+
+    function handle(d, c) {
+        if(d.type === 'SYNC') { called = d.called; dividends = d.dividends; players = d.players; updateUI(); }
+        if(d.type === 'CLAIM' && isHost) {
+            if(!dividends[d.idx].winner) { 
+                dividends[d.idx].winner = d.name; sync(); 
+                if(dividends[d.idx].special) fireworks();
+            }
+        }
+    }
+
+    function fireworks() {
+        var end = Date.now() + (4 * 1000);
+        (function frame() {
+            confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0 } });
+            confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1 } });
+            if (Date.now() < end) requestAnimationFrame(frame);
+        }());
+    }
+
+    function sync() {
+        if(!isHost) return;
+        const msg = {type: 'SYNC', called, dividends, players};
+        Object.values(peer.connections).flat().forEach(c => c.send(msg));
+        updateUI();
+    }
+
+    function draw() {
+        if(!isHost || called.length >= 90) return;
+        let n; do { n = Math.floor(Math.random()*90)+1; } while(called.includes(n));
+        called.push(n); sync();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(n.toString()));
+    }
+
+    function claim(idx) {
+        if(verify(dividends[idx].name)) {
+            const msg = {type: 'CLAIM', idx, name: document.getElementById('username').value};
+            if(isHost) handle(msg); else conn.send(msg);
+            alert("🎯 Claim Submitted!");
+        } else { alert("❌ Requirement not met!"); }
+    }
+
+    function updateUI() {
+        const rev = [...called].reverse().slice(0, 5);
+        document.querySelectorAll('.small-ball').forEach((b, i) => {
+            b.innerText = rev[i] || '--';
+            b.className = i === 0 && rev[i] ? 'small-ball active' : 'small-ball';
+        });
+        if(isHost) {
+            document.getElementById('currNum').innerText = called[called.length-1] || '--';
+            document.getElementById('p-list').innerHTML = players.map(p => `<span class="player-chip">${p}</span>`).join('');
+        }
+        document.getElementById('divDisp').innerHTML = dividends.map((d, i) => `
+            <div class="prize-row ${d.special ? 'fh-special' : ''}">
+                <div style="text-align:left"><b style="font-size:13px">${d.name}</b><br><small style="color:var(--primary);font-weight:900">₹${d.amt}</small></div>
+                ${d.winner ? `<b style="color:#2ecc71;font-size:12px">🏆 ${d.winner}</b>` : `<button onclick="claim(${i})" style="background:#000;color:#fff;border:none;padding:6px 14px;border-radius:8px;font-size:11px;font-weight:900;cursor:pointer">CLAIM</button>`}
+            </div>`).join('');
+    }
+
+    async function shareGame() {
+        const url = window.location.origin + window.location.pathname + "?game=" + peer.id;
+        if(navigator.share) await navigator.share({title: 'Join Tambola', url: url});
+        else { navigator.clipboard.writeText(url); alert("Link Copied!"); }
+    }
+
+    window.onload = () => {
+        const p = new URLSearchParams(window.location.search);
+        if(p.has('game')) document.getElementById('gameID').value = p.get('game');
+    };
+</script>
+</body>
+</html>
